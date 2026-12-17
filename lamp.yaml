@@ -1,0 +1,85 @@
+esphome:
+  name: ledvance-lamp
+  friendly_name: Lamp
+
+bk72xx:
+  board: generic-bk7231t-qfn32-tuya
+
+logger:
+  level: INFO
+
+api:
+  reboot_timeout: 0s  # never reboot (light blink) when HA/WiFi is gone; the lamp keeps shining
+  # No API encryption: LAN-only bulb, lets Home Assistant add it without typing a key. Add `encryption: {key: ...}` if you want one.
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+  ap:
+    ssid: "lamp-setup"
+
+captive_portal:
+
+external_components:
+  - source: {type: local, path: components}
+    components: [sm2135]
+
+# LEDVANCE AC29010 GU10 RGBCW - SM2135E driver (Tuya keys campere/wampere); local sm2135 component mixes white + colour
+# data/SDA=P24, clock/SCL=P26; chip output map R=1 G=0 B=2 C=4 W=3
+sm2135:
+  id: chip
+  data_pin: P24
+  clock_pin: P26
+  rgb_current: 30mA
+  cw_current: 10mA
+output:
+  # min_power: lowest brightness steps (after gamma) still light the LED instead of rounding to 0
+  - {platform: sm2135, id: out_red,   channel: 1, min_power: 0.0045, zero_means_zero: true}
+  - {platform: sm2135, id: out_green, channel: 0, min_power: 0.0045, zero_means_zero: true}
+  - {platform: sm2135, id: out_blue,  channel: 2, min_power: 0.0045, zero_means_zero: true}
+  - {platform: sm2135, id: out_cold,  channel: 4, min_power: 0.0045, zero_means_zero: true}
+  - {platform: sm2135, id: out_warm,  channel: 3, min_power: 0.0045, zero_means_zero: true}
+light:
+  - platform: rgbww
+    name: "Lamp"
+    red: out_red
+    green: out_green
+    blue: out_blue
+    cold_white: out_cold
+    warm_white: out_warm
+    cold_white_color_temperature: 6500 K
+    warm_white_color_temperature: 2700 K
+    color_interlock: false
+    restore_mode: RESTORE_AND_ON  # wall switch on = light on, last colour kept
+    gamma_correct: 1.8  # 8-bit chip: default 2.8 rounds everything below ~14 % to the lowest step
+
+sensor:
+  - platform: internal_temperature
+    name: "Lamp chip temperature"
+    update_interval: 60s
+  # Debug: mux timing of the last 5 s (frames, late frames, max gap/write in us)
+  - platform: template
+    name: "Lamp mux frames"
+    lambda: return id(chip).stat_frames;
+    update_interval: 5s
+  - platform: template
+    name: "Lamp mux late"
+    lambda: return id(chip).stat_late;
+    update_interval: 5s
+  - platform: template
+    name: "Lamp mux max gap"
+    lambda: return id(chip).stat_gap_max;
+    update_interval: 5s
+  - platform: template
+    name: "Lamp mux max write"
+    lambda: return id(chip).stat_dur_max;
+    update_interval: 5s
+
+# Debug: read the mux sensors without HA (http://<ip>/sensor/...)
+web_server:
+  port: 80
